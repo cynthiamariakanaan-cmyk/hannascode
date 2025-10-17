@@ -1,0 +1,296 @@
+# =============================
+# SBERT clustering for 3 groups (NP=6, GP=6, P=6)
+# =============================
+
+# ---- 0) Pin Python to Conda env (Windows) BEFORE loading reticulate ----
+LA <- Sys.getenv("LOCALAPPDATA")
+env_name <- "r-sbert"
+py_exe   <- file.path(LA, "r-miniconda", "envs", env_name, "python.exe")
+conda_bat <- file.path(LA, "r-miniconda", "condabin", "conda.bat")
+
+# Prevent reticulate from binding a cached/uv Python
+Sys.unsetenv(c("RETICULATE_UV_PYTHON", "RETICULATE_MINICONDA_PYTHON"))
+Sys.setenv(RETICULATE_PYTHON = py_exe)
+options(reticulate.conda_binary = conda_bat)
+
+# ---- 1) Install missing R packages ----
+install_if_missing <- function(pkgs) {
+  missing <- pkgs[!pkgs %in% rownames(installed.packages())]
+  if (length(missing)) install.packages(missing, dependencies = TRUE)
+}
+install_if_missing(c(
+  "reticulate","Matrix","ggplot2","reshape2","pheatmap",
+  "cluster","Rtsne","gridExtra","grid","mclust",
+  "dplyr","tidyr","aricode","tibble"
+))
+
+# ---- 2) Load libraries ----
+library(reticulate)
+library(Matrix)
+library(ggplot2)
+library(reshape2)
+library(pheatmap)
+library(cluster)
+library(Rtsne)
+library(gridExtra)
+library(grid)
+library(mclust)
+library(dplyr)
+library(tidyr)
+library(aricode)
+library(tibble)
+
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+
+# ---- 3) Ensure r-miniconda & env exist; install Python deps ----
+if (!file.exists(conda_bat)) {
+  message("Installing r-miniconda into LOCALAPPDATA/r-miniconda ...")
+  reticulate::install_miniconda()
+}
+existing_envs <- tryCatch(reticulate::conda_list()$name, error = function(e) character())
+if (!(env_name %in% existing_envs)) {
+  message("Creating env: ", env_name)
+  reticulate::conda_create(envname = env_name, packages = c("python=3.10"))
+}
+reticulate::conda_install(envname = env_name, packages = "pip", pip = TRUE)
+reticulate::conda_install(envname = env_name,
+                          packages = c("torch","transformers","sentence-transformers"), pip = TRUE)
+
+# Bind to the pinned interpreter
+reticulate::use_python(py_exe, required = TRUE)
+print(reticulate::py_config())
+
+# ---- 4) Load SBERT model (MiniLM) ----
+st <- reticulate::import("sentence_transformers")
+model <- st$SentenceTransformer('all-MiniLM-L6-v2')
+
+# ---- 5) INPUT TEXTS (ORDER: NP x6, then GP x6, then P x6) ----
+# Replace placeholders with your 18 descriptions (exactly 6 per group).
+texts <- c(
+  # NP (6)
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Dome structures exhibit hemispherical rotational symmetry; arch rows exhibit translational symmetry with consistent spacing and curvature; vertical minaret has cylindrical symmetry. Dynamic transformations: None evident. Repeated elements: Repetition of hemispherical domes and horseshoe arches demonstrates consistent modular replication but lacks hierarchical or fractal elaboration.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: The arch motifs and evenly spaced columns create bilateral and translational symmetry across the horizontal axis. Dynamic transformations: None evident. Repeated elements: Repeating columns and arches form a linear periodic array, but no recursive or hierarchical nesting is visible.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Symmetry visible in repeated dome structures, evenly spaced arches, and the vertical orientation of the minaret. Dynamic transformations: None evident. Repeated elements: Repetition of domes and arches in horizontal alignment forms a periodic tiling; no recursive or fractal elaboration is evident.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Structures exhibit bilateral and radial symmetry in domed arrangements and column alignments. Dynamic transformations: None evident. Repeated elements: Linear periodicity in dome and column motifs; lacks multi-scale hierarchical complexity.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Dome and column structures exhibit bilateral symmetry and axial repetition. Dynamic transformations: None evident. Repeated elements: Simple repetition of structural elements; no fractal nesting or self-similarity across scales observed.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Approximate bilateral symmetry in the primary figure. Dynamic transformations: None evident. Repeated elements: None evident.",
+  
+  # GP (6)
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: Extensive and densely packed logarithmic spirals are distributed across the entire image plane. These spirals exhibit smooth, continuous curvature and consistent angular velocity. Many of the spirals display nested secondary spirals within their arms, forming multi-level spiral aggregations. Spiral centers are distributed isotropically with varying diameters and rotational sense (both clockwise and counter-clockwise), contributing to a dynamic rotational field. Spiral arms are filled with smaller concentric motifs, enhancing internal spiral density and texture. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: No global Euclidean symmetry is present. However, numerous local rotational symmetries are embedded within individual spiral centers, primarily exhibiting 2-fold or approximate radial symmetry. No reflectional or translational symmetry is consistently maintained across the image field. Dynamic transformations: Extensive use of curvature-driven flow is evident, particularly through angular displacement in spiral arms. Gradients in hue and intensity create the illusion of rotational motion and depth expansion within the spirals. Some spirals exhibit deformation consistent with smooth parametric transformations such as scaling and twisting along their radial axes. Repeated elements: Hierarchical self-similarity is present in the form of fractal spiral recursion. Smaller spirals are embedded within larger spirals, forming at least three discernible recursive levels. Internal spiral structures replicate core patterns at diminishing scales with consistent geometry, indicative of fractal elaboration and nested rotational tiling.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Radially distributed filigree structure dominates the entire field. The pattern is composed of interlocking arc segments forming nested circular and elliptical cells, producing a quasi-lattice configuration. Each cell is bounded by polygonal and curved edge segments, generating a meshwork of approximately concentric and polygonally partitioned domains. Fine fretwork appears within individual cells, displaying tight mesh-like textures. Honeycomb patterning is implied through the tessellated spacing of the circular units but not strictly hexagonal. Cobwebs: Multiple overlapping layers of cobweb-like geometry are present. Primary structure is defined by concentric circular forms intersected by radially aligned linear elements, generating a polar grid. Secondary layers introduce spiral deviations and asymmetrical curvature across the web-like structure, resulting in a dense superimposition of radial and circumferential threads. Edge density increases toward the periphery, enhancing the illusion of depth and compression. Spirals: Low-amplitude spirals are embedded within the radial cobweb formations. These spirals are not strictly logarithmic but exhibit irregular curvilinear paths that approximate spiral motion across multiple axes. The curvature increases smoothly outward, particularly visible near the outer quadrants where spiral arcs twist out of alignment with the primary radial symmetry. Tunnels, funnels, alleys, cones, and vessels: A central funnel-like structure is formed through nested circular symmetry converging toward the middle of the image. This is reinforced by the radial alignment and inward tapering of the lattice mesh, suggesting centripetal motion. The narrowing geometry produces a virtual conical cavity or tunnel effect centered on the axial point beneath the foreground central mass. Euclidean symmetry: Rotational symmetry of order 6 is evident in the background structure. Circular motifs and radial lines recur at 60° intervals, maintaining equidistant angular separation. Symmetry is centered on the origin point of the radial cobweb configuration. No reflectional symmetry is evident due to irregular curvature and asymmetry in minor elements. Dynamic transformations: Curvilinear flow is present throughout the lattice, with wave-like deformations observed in the radial arms. These resemble extrinsic geometric flow patterns where angular displacement and radial stretching distort the underlying grid. Visual tension increases toward the edges, where radial vectors bend and arc, suggesting outward expansion or compression gradients. Repeated elements: Self-similarity is present across multiple radial layers. Concentric circular patterns repeat with diminishing radii toward the center and increasing complexity outward. Recursive nesting of arc-based lattice elements and fractal-like elaboration within each concentric domain are evident. The repetition evolves with variable scaling and curvature, consistent with fractal elaboration across a polar coordinate system.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: The surface is densely overlaid with a triangular lattice framework. The lattice is composed of equilateral and isosceles triangles in varied orientations, intersecting at acute and obtuse angles. The grid is distorted anisotropically across the image plane, with some regions showing radial expansion and others compression. Fretwork patterns are integrated with curvilinear interconnections, forming complex tessellated overlays. Localized star-like polygonal subdivisions emerge from the interstices of the lattice. Cobwebs: Present throughout the background and extending over central forms, composed of radial filaments converging on focal nodes with concentric linking arcs. These cobweb structures exhibit nested polygonal rings with increasing radii, suggestive of logarithmic spacing. The angular separation between radial lines appears uniform in regions of highest density. Spirals: Multiple logarithmic spirals are evident, with rotational symmetry about central foci. Spirals are embedded within and beyond the primary forms, displaying both clockwise and counterclockwise curvature. The pitch of the spirals varies with position, with some maintaining tight winding and others more open, indicating non-uniform angular progression. Tunnels, funnels, alleys, cones, and vessels: Central convergence zones exhibit conical or funnel-like structures with apparent depth. These are defined by the inward curvature of lattice and cobweb forms toward a central vanishing point behind the two primary forms. Spatial gradients in line density and diminishing scale of background grid elements reinforce the perception of tubular recessional geometry. Euclidean symmetry: Rotational symmetry is present, primarily in the spirals and cobweb configurations. Reflective symmetry is disrupted by the asymmetrical arrangement of the two central forms, but residual bilateral symmetry exists in localized regions of the pattern. Triangular and polygonal subdivisions exhibit translational and rotational symmetries within limited domains. Dynamic transformations: Wave-like curvatures in the lattice indicate spatial deformation consistent with extrinsic geometric flows. Gradual scaling and rotation of spiral and cobweb elements suggest continuous angular displacement. Interference-like patterns arise from overlapping structures undergoing local transformation, including curvature-driven dilation and torsional distortion. Repeated elements: Recursive nesting of triangular units within larger triangular matrices is evident, with fractal elaboration in localized spiral arms. Multi-layered tessellations demonstrate self-similarity, especially in the cobweb and spiral frameworks where pattern density increases toward focal nodes. The repeated use of triangular units across scales forms a coherent hierarchy of geometric repetition.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: Highly dense array of logarithmic spirals uniformly distributed across the image plane. Spirals exhibit consistent handedness (predominantly counter-clockwise) with variable radii and concentric ring density. Local clustering and partial overlaps occur with gradients of rotational frequency and amplitude, resulting in visually interlocking spiral fields. Spiral arm thickness varies slightly, with chromatic contouring enhancing radial and angular frequency visibility. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Local rotational symmetry evident in individual spiral units (order-3 to order-5), though no global bilateral or radial Euclidean symmetry dominates the composition. Spiral placement lacks consistent reflectional or translational symmetry. Dynamic transformations: Angular displacement and radial expansion observed in spiral morphologies, suggesting intrinsic rotational transformations. Spiral structures exhibit gradient-based modulation of amplitude and frequency across the surface, with flow alignment forming curved vector fields. Evidence of waveform-like continuity in local zones, simulating dynamic torsion. Repeated elements: Self-similarity across multiple scales is present in the spiral motifs. Smaller spirals recursively embedded within larger spirals, suggesting low-to-mid-order fractal recursion. No deeper hierarchical complexity beyond second-order nesting is evident. No evidence of multi-layered tiling or high-depth recursive branching.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: A dense filigree of interwoven linear elements dominates the surface, composed of closely packed red, blue, and green micropatterns. The field is constructed from narrow, ribbon-like tracks that form an interlaced network of undulating curves. No regular grid, honeycomb, or checkerboard pattern is evident; instead, the visual field relies on layered fretworks of concentric arcs and spiraled pathways. Cobwebs: Multiple interwoven structures form radial and concentric configurations suggestive of cobweb morphology. These consist of nested circular arcs and elliptical lobes emanating from central focal regions, particularly around the mid-upper region, producing a multilayered web-like topology with a central anchoring node. The pattern radiates with angular symmetry and contains interstitial linking filaments between spirals. Spirals: Extensive use of equiangular spirals throughout the image, with numerous instances of single, double, and nested logarithmic spiral formations. These spirals vary in curvature and amplitude but maintain rotational continuity. Notably, spiral clusters with central cores recur rhythmically across the image plane, especially in lateral sectors and within the inner facial contours. Tunnels, funnels, alleys, cones, and vessels: Multiple implied funnel and tunnel-like trajectories are formed via inwardly spiraling bands converging toward focal points. A central vertical axis suggests a recessed conical volume, reinforced by concentric layer compression and inward vector curvature. Additional peripheral funnel forms flank the main figure, creating the appearance of nested vessel-like depressions through narrowing spirals and contour alignment. Euclidean symmetry: Bilateral symmetry is evident across a central vertical axis, with mirrored spiral and curve arrangements on left and right halves. Angular symmetry is present in the curvature of facial boundary components and radiating motifs. The image exhibits high rotational order and axial mirroring, reinforced by the equidistant repetition of form constants. Dynamic transformations: Curvilinear flow dominates, with angular displacement and directional rotation seen in each spiral. The curvature transitions suggest continuous morphing, with implied vector fields of motion sweeping outward and inward. Transformational continuity is supported by scaling variation within nested forms, indicating dynamic expansion and contraction about central loci. Repeated elements: Hierarchical recursive structures are present, especially within the spirals, which show fractal elaboration through concentric self-similarity. Smaller spirals emerge within larger ones, maintaining geometric consistency across scale. The tiling of curve complexes follows a nested pattern logic, evidencing multi-layered repetition with transformation rather than simple replication.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Highly structured hexagonal and rhombic grid networks are distributed across the entire image field. These grids exhibit consistent edge lengths and angular uniformity, forming tessellated patterns that overlay both background and foreground elements. In multiple regions, the lattices are augmented by interlocking triangular substructures and fine-line filigree layers, generating dense planar segmentation and quasi-crystalline arrangements. Cobwebs: Concentric elliptical and circular ring networks radiate outward from multiple central loci, intersected by orthogonal and oblique radial lines, forming multi-nodal web-like constructs. These overlays exhibit rotational symmetry and are nested in superposition with underlying lattices, producing a meshwork reminiscent of logarithmic polar mapping. Spirals: Numerous logarithmic spirals with continuous angular acceleration are evident throughout the composition. These spirals maintain equiangular spacing and exhibit bright color gradients tracing their curvature. Spiral centers are dispersed quasi-uniformly, and the overlapping spiral fields create zones of constructive interference with moiré-like density fluctuations. Tunnels, funnels, alleys, cones, and vessels: Multiple regions suggest inward curvature and radial convergence consistent with funnel-shaped volumetric illusions. These zones are demarcated by concentric rings and inward-curving lines that simulate depth contraction. A central radial field near the image’s midpoint functions as a pseudo-conical recess due to intensified luminance and curvature alignment. Euclidean symmetry: The image contains multiple instances of radial symmetry centered around spiral and circular focal points, along with translational symmetry in the grid tiling. Bilateral reflection symmetry is not globally consistent but appears locally in mirrored spiral pairs and equidistant lattice alignments. Rotational symmetry of orders 5 to 7 is present in several starburst configurations. Dynamic transformations: Directional line flows and curvature vectors radiating from central points imply outward expansion. Spirals and waves exhibit rotational displacement and frequency modulation, producing implied angular momentum. Varying amplitudes in radiating line density simulate oscillatory wavefront propagation, and color gradients follow smooth transformations suggestive of phase-shifting in a dynamic field. Repeated elements: Fractal elaboration is evident in recursive spiral patterns where secondary spirals emerge from primary arms, maintaining self-similarity across scales. Grid overlays exhibit multi-level tiling hierarchies, with micro-lattices embedded within macro-patterns. Star-like nodes show scale-invariant repetition across varying spatial densities, contributing to multi-tiered complexity.",
+  
+  # P (6)
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Radiating triangular tiling around central disc shows fretwork-like angular repetition with radial alignment. Cobwebs: None evident. Spirals: None evident. Tunnels, funnels, alleys, cones, and vessels: Central disc with concentric rays implies cone-like divergence from focal point. Euclidean symmetry: Strong radial symmetry with concentric and angular repetition aligned to central axis. Dynamic transformations: Radial linear displacement from center exhibits rotational symmetry and angular dispersion. Repeated elements: Fractal-like radial repetition of triangular motifs; nested gem-like shapes echo self-similar concentricity.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Dense triangular and diamond tessellations interwoven with nested angular and curvilinear motifs across multiple zones. Cobwebs: None evident. Spirals: Repeated flame-like spirals converge toward central axis at upper portion. Tunnels, funnels, alleys, cones, and vessels: Symmetrical vessel-like heart-shaped central structure flanked by tapering arcs with internal fractal repetition. Euclidean symmetry: Radial bilateral symmetry about vertical axis maintained across multiple geometric fields. Dynamic transformations: Waveform undulations and outward expansion of nested motifs suggest scaling and radial flow dynamics. Repeated elements: High fractal density with recursive angular and curvilinear motifs; multi-layered scaling and symmetrical nesting evident.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Networked geometric mesh resembling a polar lattice overlaid across radial background. Cobwebs: Yes—centralized cobweb structure formed by curved lattice converging into radial symmetry. Spirals: Implied logarithmic spirals present in the orientation of curved paths from center. Tunnels, funnels, alleys, cones, and vessels: Central vanishing point suggests conic inward projection, evoking depth funnel structure. Euclidean symmetry: Radial symmetry embedded in both circular lattice and layered light geometry. Dynamic transformations: Visual flow consistent with radial displacement, curvature-induced scaling, and vortex-like depth cues. Repeated elements: Self-similar node-and-arc lattice exhibiting rotational and concentric nesting with periodic repetition across layers.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: None evident. Cobwebs: None evident. Spirals: Spiral-like flow in radiating tendrils extending from central structure. Tunnels, funnels, alleys, cones, and vessels: Vessel-shaped cranial projection and radial elongation evoke cone-like extrusion. Euclidean symmetry: Bilateral symmetry centered on vertically aligned cranial geometry. Dynamic transformations: Curved waveforms and branch-like tendrils exhibit non-linear motion, flowing along implied vector fields. Repeated elements: Elaborate recursive motifs in neural and organic branching structures with partial fractal behavior.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Wave-like fret patterns composed of alternating stripe colors forming a vertically oriented grid curvature. Cobwebs: None evident. Spirals: Implied spiral patterns in waveform alignment around central elliptical structure. Tunnels, funnels, alleys, cones, and vessels: Central elongated form exhibits elliptical tapering consistent with vessel geometry. Euclidean symmetry: Bilateral symmetry across vertical axis with mirrored waveform replication. Dynamic transformations: Amplitude-modulated waveforms curve around central axis, suggesting oscillatory motion and radial tension. Repeated elements: Nested layering of waveforms and concentric ellipses exhibit recursive repetition and self-similar dynamics.",
+  "Gratings, lattices, fretworks, filigrees, honeycombs, and chequer-boards: Triangular, diamond, and spiral tilings across the lower half, incorporating sharp-edged geometries and waveforms with color separation. Cobwebs: None evident. Spirals: Localized spirals embedded in lower left textile-like patterning. Tunnels, funnels, alleys, cones, and vessels: None evident. Euclidean symmetry: Asymmetry dominates, though patterned sections maintain internal bilateral symmetry. Dynamic transformations: Flowing waveforms, color band displacement, and linear wrapping suggest directional motion and surface deformation. Repeated elements: High-density recursive patterning in tessellated areas; diamond and triangle tiling exhibits self-similarity with embedded curvature."
+)
+
+# ---- 6) Group sizes (fixed: 6/6/6) ----
+n_total <- length(texts)
+n_np <- 6; n_gp <- 6; n_p <- 6
+stopifnot(n_np + n_gp + n_p == n_total)
+
+# ---- 7) Embeddings ----
+embeddings <- model$encode(texts)
+embeddings <- as.matrix(embeddings)
+
+# ---- 8) Cosine similarity matrix ----
+cosine_similarity <- function(x) {
+  sim <- x %*% t(x)
+  nv <- sqrt(rowSums(x^2))
+  sim / outer(nv, nv)
+}
+similarity_matrix <- cosine_similarity(embeddings)
+
+# Label rows/cols NP.. / GP.. / P..
+rn <- c(paste0("NP", seq_len(n_np)),
+        paste0("GP", seq_len(n_gp)),
+        paste0("P",  seq_len(n_p)))
+if (length(rn) == nrow(similarity_matrix)) {
+  rownames(similarity_matrix) <- colnames(similarity_matrix) <- rn
+}
+
+# Ground-truth labels
+group_labels <- c(rep("Non-psychedelic", n_np),
+                  rep("General Population", n_gp),
+                  rep("Psychedelic", n_p))
+stopifnot(length(group_labels) == nrow(similarity_matrix))
+
+# ---- 9) Quick print & histogram ----
+options(max.print = 100000)
+print(similarity_matrix)
+
+similarity_values <- as.vector(similarity_matrix)
+print(
+  ggplot(data.frame(similarity = similarity_values), aes(x = similarity)) +
+    geom_histogram(binwidth = 0.05, fill = "purple", color = "black", alpha = 0.7) +
+    labs(title = "Histogram of Cosine Similarity Scores",
+         x = "Cosine Similarity", y = "Frequency") +
+    theme_minimal()
+)
+
+# ---- 10) Heatmaps ----
+sml <- reshape2::melt(similarity_matrix)
+print(
+  ggplot(sml, aes(Var1, Var2, fill = value)) +
+    geom_tile() +
+    scale_fill_gradient2(low = "red", mid = "white", high = "blue", midpoint = 0.75) +
+    labs(title = "Heatmap of Semantic Similarity Scores",
+         x = "Items", y = "Items", fill = "Similarity") +
+    theme_minimal() +
+    theme(axis.text.y = element_text(size = 6.5),
+          axis.text.x = element_text(size = 6.5, angle = 90, hjust = 1))
+)
+pheatmap(similarity_matrix,
+         color = colorRampPalette(c("red","white","blue"))(100),
+         cluster_cols = TRUE, cluster_rows = TRUE,
+         fontsize = 6.5, main = "Semantic Similarity Heatmap (Clustered)")
+
+# ---- 11) Hierarchical clustering (fixed k = 2) ----
+dist_matrix <- as.dist(1 - similarity_matrix)
+hc <- hclust(dist_matrix, method = "complete")
+plot(hc, main = "Hierarchical Clustering Dendrogram", xlab = "", sub = "", cex = 0.7)
+
+# Force 2 clusters instead of silhouette-based optimization
+optimal_k <- 2
+cat("Fixed number of clusters (k = 2) used instead of silhouette-based selection\n")
+clusters_opt <- cutree(hc, k = optimal_k)
+
+# Optional silhouette plot for reference
+sil <- silhouette(clusters_opt, dist_matrix)
+if (!is.null(dim(sil))) plot(sil, main = "Silhouette Plot (Fixed k = 2)")
+
+# ---- 12) Cluster composition (NP/GP/P) ----
+results_df <- data.frame(
+  Item = rownames(similarity_matrix),
+  Cluster = clusters_opt,
+  Group = group_labels
+)
+summary_table <- as.data.frame.matrix(table(results_df$Cluster, results_df$Group))
+summary_table$Total <- rowSums(summary_table)
+
+wanted_cols <- c("Non-psychedelic", "General Population", "Psychedelic")
+for (wc in wanted_cols) if (!wc %in% names(summary_table)) summary_table[[wc]] <- 0L
+for (wc in wanted_cols) {
+  pct_name <- paste0("Perc_", gsub(" ", "_", wc))
+  summary_table[[pct_name]] <- round(100 * summary_table[[wc]] / pmax(summary_table$Total, 1), 1)
+}
+print(summary_table)
+
+composition_long <- summary_table |>
+  tibble::rownames_to_column("Cluster") |>
+  dplyr::select(Cluster, all_of(wanted_cols)) |>
+  tidyr::pivot_longer(cols = all_of(wanted_cols), names_to = "Type", values_to = "Count")
+print(
+  ggplot(composition_long, aes(x = factor(Cluster), y = Count, fill = Type)) +
+    geom_bar(stat = "identity", position = "dodge") +
+    labs(title = "Cluster Composition", x = "Cluster", y = "Count") +
+    scale_fill_manual(values = c("grey60","steelblue","purple")) +
+    theme_minimal()
+)
+
+# Purity
+group_cols <- intersect(wanted_cols, names(summary_table))
+max_per_cluster <- apply(summary_table[, group_cols, drop=FALSE], 1, max)
+purity <- sum(max_per_cluster) / sum(summary_table$Total)
+cat("Cluster purity (majority label per cluster):", round(100 * purity, 1), "%\n")
+
+# ---- 13) PCA & t-SNE ----
+pca_result <- prcomp(embeddings, scale. = TRUE)
+pca_df <- data.frame(PC1 = pca_result$x[,1], PC2 = pca_result$x[,2],
+                     Cluster = factor(clusters_opt), Group = group_labels,
+                     Item = rownames(similarity_matrix))
+print(
+  ggplot(pca_df, aes(x = PC1, y = PC2, color = Cluster, shape = Group)) +
+    geom_point(size = 3) +
+    ggtitle("PCA of Transformer Embeddings") + theme_minimal()
+)
+
+set.seed(123)
+perp <- max(5, min(30, floor((n_total - 1) / 3)))
+tsne_result <- Rtsne(embeddings, dims = 2, perplexity = perp, check_duplicates = FALSE)
+tsne_df <- data.frame(Dim1 = tsne_result$Y[,1], Dim2 = tsne_result$Y[,2],
+                      Cluster = factor(clusters_opt), Group = group_labels,
+                      Item = rownames(similarity_matrix))
+print(
+  ggplot(tsne_df, aes(x = Dim1, y = Dim2, color = Cluster, shape = Group)) +
+    geom_point(size = 3) +
+    ggtitle("t-SNE of Transformer Embeddings") + theme_minimal()
+)
+
+# ---- 14) Within vs between similarities (3 groups) ----
+groups <- unique(group_labels)
+idx <- lapply(groups, function(g) which(group_labels == g))
+names(idx) <- groups
+
+within_list <- lapply(groups, function(g) {
+  M <- similarity_matrix[idx[[g]], idx[[g]], drop = FALSE]
+  if (length(M) <= 1) numeric(0) else M[lower.tri(M)]
+})
+names(within_list) <- groups
+
+between_list <- list()
+for (i in 1:(length(groups)-1)) {
+  for (j in (i+1):length(groups)) {
+    nm <- paste(groups[i], groups[j], sep = "–")
+    between_list[[nm]] <- as.vector(similarity_matrix[idx[[groups[i]]], idx[[groups[j]]], drop = FALSE])
+  }
+}
+
+within_df <- do.call(rbind, Map(function(g, v) {
+  if (length(v)) data.frame(Group = paste0("Within ", g), Similarity = v) else NULL
+}, names(within_list), within_list))
+between_df <- do.call(rbind, Map(function(nm, v) {
+  if (length(v)) data.frame(Group = paste0("Between ", nm), Similarity = v) else NULL
+}, names(between_list), between_list))
+sim_df <- rbind(within_df, between_df)
+
+if (nrow(sim_df)) {
+  print(
+    ggplot(sim_df, aes(x = Group, y = Similarity, fill = Group)) +
+      geom_boxplot() + theme_minimal() +
+      ggtitle("Within- and Between-Group Similarity (NP, GP, P)") +
+      theme(axis.text.x = element_text(angle = 25, hjust = 1))
+  )
+  sim_summary <- sim_df |>
+    dplyr::group_by(Group) |>
+    dplyr::summarise(Mean = mean(Similarity), Median = median(Similarity), SD = sd(Similarity))
+  print(sim_summary)
+  for (g in groups) {
+    wv <- within_list[[g]]
+    if (!length(wv)) next
+    for (nm in names(between_list)) {
+      if (grepl(g, nm, fixed = TRUE)) {
+        cat("\nWilcoxon test: Within", g, "vs Between", nm, "\n")
+        print(wilcox.test(wv, between_list[[nm]], alternative = "greater"))
+      }
+    }
+  }
+}
+
+# ---- 15) ARI & NMI ----
+true_labels <- as.numeric(as.factor(group_labels))
+pred_labels <- as.numeric(as.factor(clusters_opt))
+observed_ari <- adjustedRandIndex(pred_labels, true_labels)
+set.seed(123)
+n_perm <- 1000
+perm_ari <- replicate(n_perm, {
+  shuffled <- sample(true_labels)
+  adjustedRandIndex(pred_labels, shuffled)
+})
+cat("Observed Adjusted Rand Index (ARI):", round(observed_ari, 3), "\n")
+cat("Permutation test p-value:", mean(perm_ari >= observed_ari), "\n")
+
+nmi <- NMI(pred_labels, true_labels)
+cat("Normalized Mutual Information (NMI):", round(nmi, 3), "\n")
+
+# =============================
+# End
+# =============================
